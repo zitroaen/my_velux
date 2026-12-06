@@ -1,6 +1,5 @@
 """Config flow for Velux integration."""
 
-import asyncio
 from typing import Any
 
 from pyvlx import PyVLX, PyVLXException
@@ -23,6 +22,7 @@ from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 
 from .const import DOMAIN, LOGGER
+from .helpers import async_close_connection
 
 USER_SCHEMA = vol.Schema(
     {
@@ -46,31 +46,9 @@ async def _check_connection(host: str, password: str) -> dict[str, Any]:
         LOGGER.exception("Unexpected exception: %s", err)
         return {"base": "unknown"}
     finally:
-        await _close_test_connection(pyvlx)
+        await async_close_connection(pyvlx)
 
     return {}
-
-
-async def _close_test_connection(pyvlx: PyVLX) -> None:
-    """Close the test connection cleanly, without rebooting the KLF 200.
-
-    pyvlx.disconnect() reboots the gateway, so the entry setup that follows a
-    successful check would hit a rebooting KLF 200. After a failed login the
-    TLS session was left open and blocked the next attempt. Both are avoided
-    here: stop the heartbeat, switch off the house status monitor if it is
-    on, and always close the socket.
-    """
-    try:
-        await pyvlx.heartbeat.stop()
-        if pyvlx.connection.connected and pyvlx.klf200.house_status_monitor_enabled:
-            await pyvlx.klf200.house_status_monitor_disable(pyvlx=pyvlx, timeout=5)
-    except (PyVLXException, OSError) as err:
-        LOGGER.debug("Cleanup of test connection failed: %s", err)
-    finally:
-        if pyvlx.connection.transport is not None or pyvlx.connection.connected:
-            pyvlx.connection.disconnect()
-        if pyvlx.connection.tasks:
-            await asyncio.gather(*pyvlx.connection.tasks, return_exceptions=True)
 
 
 def _normalize_name(hostname: str) -> str:
